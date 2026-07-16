@@ -24,69 +24,71 @@ import org.openmrs.api.context.Context;
  * flexibility, so the logic lives in one place.
  */
 public final class PatientVisitResolver {
-
-    private static final Log log = LogFactory.getLog(PatientVisitResolver.class);
-
-    private PatientVisitResolver() {
-    }
-
-    /**
-     * Resolves the Bahmni patient identifier string (e.g. "BDSEC200001") — never the internal
-     * numeric patient PK — so it matches what is stored in odoo_billing_payment_status.
-     *
-     * @param patientIdParam   raw {@code patientId} value, if supplied (may already be the
-     *                         identifier, or may be a legacy numeric patient PK)
-     * @param patientUuidParam raw {@code patientUuid} value, if supplied
-     */
-    public static String resolvePatientIdentifier(String patientIdParam, String patientUuidParam) {
-        if (StringUtils.isNotBlank(patientIdParam) && !StringUtils.isNumeric(patientIdParam)) {
-            // Already a Bahmni identifier (non-numeric) — use it directly.
-            return patientIdParam;
-        }
-        if (StringUtils.isNotBlank(patientUuidParam)) {
-            try {
-                Patient patient = Context.getPatientService().getPatientByUuid(patientUuidParam);
-                if (patient != null && patient.getPatientIdentifier() != null) {
-                    return patient.getPatientIdentifier().getIdentifier();
-                }
-            } catch (Exception e) {
-                log.warn("[PatientVisitResolver] Could not resolve patient from uuid=" + patientUuidParam, e);
-            }
-        }
-        if (StringUtils.isNumeric(patientIdParam)) {
-            // Legacy caller sending the numeric patient_id — resolve it to the Bahmni identifier
-            // rather than using the numeric value, since that's what is now stored/compared.
-            log.warn("[PatientVisitResolver] Received numeric patientId param=" + patientIdParam
-                    + " — resolving to Bahmni identifier");
-            try {
-                Patient patient = Context.getPatientService().getPatient(Integer.parseInt(patientIdParam));
-                if (patient != null && patient.getPatientIdentifier() != null) {
-                    return patient.getPatientIdentifier().getIdentifier();
-                }
-            } catch (Exception e) {
-                log.warn("[PatientVisitResolver] Could not resolve patient from numeric patientId="
-                        + patientIdParam, e);
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Resolves an OpenMRS visit integer ID from either a numeric {@code visitId} or a
-     * {@code visitUuid}.
-     */
-    public static Integer resolveVisitId(String visitIdParam, String visitUuidParam) {
-        if (StringUtils.isNumeric(visitIdParam)) {
-            return Integer.parseInt(visitIdParam);
-        }
-        if (StringUtils.isNotBlank(visitUuidParam)) {
-            try {
-                Visit visit = Context.getVisitService().getVisitByUuid(visitUuidParam);
-                return visit != null ? visit.getVisitId() : null;
-            } catch (Exception e) {
-                log.warn("[PatientVisitResolver] Could not resolve visit from uuid=" + visitUuidParam, e);
-            }
-        }
-        return null;
-    }
+	
+	private static final Log log = LogFactory.getLog(PatientVisitResolver.class);
+	
+	private PatientVisitResolver() {
+	}
+	
+	/**
+	 * Resolves the Bahmni patient identifier string (e.g. "BDSEC200001") — never the internal
+	 * numeric patient PK — so it matches what is stored in odoo_billing_payment_status.
+	 * 
+	 * @param patientIdParam raw {@code patientId} value, if supplied (may already be the
+	 *            identifier, or may be a legacy numeric patient PK)
+	 * @param patientUuidParam raw {@code patientUuid} value, if supplied
+	 */
+	public static String resolvePatientIdentifier(String patientIdParam, String patientUuidParam) {
+		if (StringUtils.isNotBlank(patientIdParam) && !StringUtils.isNumeric(patientIdParam)) {
+			// Already a Bahmni identifier (non-numeric) — use it directly.
+			return patientIdParam;
+		}
+		if (StringUtils.isNotBlank(patientUuidParam)) {
+			try {
+				Patient patient = Context.getPatientService().getPatientByUuid(patientUuidParam);
+				if (patient != null && patient.getPatientIdentifier() != null) {
+					return patient.getPatientIdentifier().getIdentifier();
+				}
+			}
+			catch (Exception e) {
+				log.warn("[PatientVisitResolver] Could not resolve patient from uuid=" + patientUuidParam, e);
+			}
+		}
+		if (StringUtils.isNumeric(patientIdParam)) {
+			// Legacy caller sending the numeric patient_id — resolve it to the Bahmni identifier
+			// rather than using the numeric value, since that's what is now stored/compared.
+			log.warn("[PatientVisitResolver] Received numeric patientId param=" + patientIdParam
+			        + " — resolving to Bahmni identifier");
+			try {
+				Patient patient = Context.getPatientService().getPatient(Integer.parseInt(patientIdParam));
+				if (patient != null && patient.getPatientIdentifier() != null) {
+					return patient.getPatientIdentifier().getIdentifier();
+				}
+			}
+			catch (Exception e) {
+				log.warn("[PatientVisitResolver] Could not resolve patient from numeric patientId=" + patientIdParam, e);
+			}
+		}
+		return null;
+	}
+	
+	/**
+	 * Resolves an OpenMRS visit integer ID from either a numeric {@code visitId} or a
+	 * {@code visitUuid}.
+	 */
+	public static Integer resolveVisitId(String visitIdParam, String visitUuidParam) {
+		if (StringUtils.isNumeric(visitIdParam)) {
+			return Integer.parseInt(visitIdParam);
+		}
+		if (StringUtils.isNotBlank(visitUuidParam)) {
+			try {
+				Visit visit = Context.getVisitService().getVisitByUuid(visitUuidParam);
+				return visit != null ? visit.getVisitId() : null;
+			}
+			catch (Exception e) {
+				log.warn("[PatientVisitResolver] Could not resolve visit from uuid=" + visitUuidParam, e);
+			}
+		}
+		return null;
+	}
 }
