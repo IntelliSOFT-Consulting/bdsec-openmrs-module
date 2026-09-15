@@ -9,6 +9,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.odooconnector.OdooBillingPaymentStatus;
+import org.openmrs.module.odooconnector.OdooShopMapping;
 import org.openmrs.module.odooconnector.api.OdooBillingPaymentStatusService;
 import org.openmrs.module.odooconnector.web.PatientVisitResolver;
 import org.openmrs.module.webservices.rest.SimpleObject;
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeUnit;
  *   odooconnector.odooPassword           — Odoo service-account password
  *   odooconnector.consultation.odooPath  — Odoo sales API path
  *   odooconnector.consultation.shopId    — Odoo shop_id for consultation invoices
+ *                                        (canonical Clinical shop is 3; a stored 1 is the
+ *                                        legacy Pharmacy default and is remapped)
  *
  * The lines array is always [{default_code: "consultation", quantity: 1}] because this
  * endpoint is exclusively for consultation billing. Odoo determines the price from the
@@ -76,14 +79,9 @@ public class ConsultationFeeOdooService {
 	}
 
 	private int getShopId() {
-		String shopId = Context.getAdministrationService().getGlobalProperty("odooconnector.consultation.shopId");
-		if (shopId != null && !shopId.isEmpty()) {
-			try {
-				return Integer.parseInt(shopId.trim());
-			}
-			catch (NumberFormatException ignored) {}
-		}
-		return 1;
+		String shopId = Context.getAdministrationService().getGlobalProperty(OdooShopMapping.globalPropertyName(
+		        OdooShopMapping.TransactionType.CONSULTATION));
+		return OdooShopMapping.shopIdFor(OdooShopMapping.TransactionType.CONSULTATION, shopId);
 	}
 
 	private int getIntGlobalProperty(String property, int defaultValue) {

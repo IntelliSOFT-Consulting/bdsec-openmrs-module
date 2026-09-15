@@ -9,6 +9,7 @@ import okhttp3.Response;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.openmrs.api.context.Context;
+import org.openmrs.module.odooconnector.OdooShopMapping;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * Odoo connection settings (url/db/login/password) and the connect/read timeout + retry
  * properties are the same Global Properties ConsultationFeeOdooService/BedOrderOdooService use —
  * it's the same Odoo server, just a different endpoint path and shop id, both overridable via
- * odooconnector.optical.odooPath / odooconnector.optical.shopId.
+ * odooconnector.optical.odooPath / odooconnector.optical.shopId (canonical Optical shop is 2).
  *
  * Unlike the consultation-fee/bed-order integrations, this endpoint's response has no
  * patient-sync fields to check — Odoo reports success with a plain {"status":"success",
@@ -68,17 +69,6 @@ public class OpticalOdooService {
 	private String getOpticalOdooPath() {
 		String path = Context.getAdministrationService().getGlobalProperty("odooconnector.optical.odooPath");
 		return (path != null && !path.isEmpty()) ? path : "/api/bdsec/optical";
-	}
-
-	private int getDefaultShopId() {
-		String shopId = Context.getAdministrationService().getGlobalProperty("odooconnector.optical.shopId");
-		if (shopId != null && !shopId.isEmpty()) {
-			try {
-				return Integer.parseInt(shopId.trim());
-			}
-			catch (NumberFormatException ignored) {}
-		}
-		return 1;
 	}
 
 	private int getIntGlobalProperty(String property, int defaultValue) {
@@ -176,10 +166,10 @@ public class OpticalOdooService {
 	// ---------- Main forward method ----------
 
 	public SimpleObject submitOpticalPrescription(Map<String, Object> body) {
-		Map<String, Object> odooPayload = new LinkedHashMap<>(body);
-		if (odooPayload.get("shop_id") == null) {
-			odooPayload.put("shop_id", getDefaultShopId());
-		}
+		Map<String, Object> odooPayload = new LinkedHashMap<String, Object>(body);
+		OdooShopMapping.assignShopId(odooPayload, OdooShopMapping.TransactionType.OPTICAL,
+		        Context.getAdministrationService().getGlobalProperty(
+		                OdooShopMapping.globalPropertyName(OdooShopMapping.TransactionType.OPTICAL)));
 
 		String odooEndpoint = getOdooBaseUrl() + getOpticalOdooPath();
 

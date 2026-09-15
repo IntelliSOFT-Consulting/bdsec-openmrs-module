@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
  * odooconnector.odooPassword, odooconnector.consultation.odooPath, odooconnector.consultation.shopId,
  * and the connect/read timeout + retry properties) — it is the same Odoo server and endpoint,
  * just a different product line, so there is no separate set of bed-specific GPs.
+ * The intended bed shop is unconfirmed; legacy shared-GP resolution is preserved.
  *
  * Bed-reservation "locking" reuses odoo_billing_payment_status (serviceType="BED", with bed_id/
  * bed_number columns) rather than a dedicated table — see
@@ -86,7 +87,14 @@ public class BedOrderOdooService {
 	}
 
 	private int getShopId() {
-		String shopId = Context.getAdministrationService().getGlobalProperty("odooconnector.consultation.shopId");
+		return resolveShopId(Context.getAdministrationService().getGlobalProperty("odooconnector.consultation.shopId"));
+	}
+
+	/**
+	 * Preserve bed-specific legacy behavior until its shop is confirmed. In particular,
+	 * a stored 1 is honored, unlike consultation/optical; invalid or absent values use 1.
+	 */
+	static int resolveShopId(String shopId) {
 		if (shopId != null && !shopId.isEmpty()) {
 			try {
 				return Integer.parseInt(shopId.trim());

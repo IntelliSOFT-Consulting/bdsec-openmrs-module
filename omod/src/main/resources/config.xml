@@ -97,8 +97,30 @@
 		<property>odooconnector.consultation.shopId</property>
 		<defaultValue>1</defaultValue>
 		<description>
-			Odoo shop_id sent in every consultation sale order. Identifies which POS shop
-			the consultation is billed through. Change per deployment if multiple shops exist.
+			Odoo shop_id for consultation/clinical fees, also read directly by legacy bed orders.
+			Canonical mapping: 1=Pharmacy, 2=Optical, 3=Clinical.
+			Missing, blank or invalid values use 3 for consultation/clinical. A stored 1 is
+			remapped to 3 for those fees only. Other parseable overrides are preserved.
+			Bed mapping is unconfirmed: beds still read this GP directly, including 1.
+			The legacy default 1 is retained to avoid changing unconfirmed bed routing;
+			consultation/clinical resolve it to canonical 3 at post time.
+		</description>
+	</globalProperty>
+	<globalProperty>
+		<property>odooconnector.optical.shopId</property>
+		<defaultValue>2</defaultValue>
+		<description>
+			Odoo shop_id sent on optical dispense/sale payloads. Canonical Optical shop is 2.
+			Missing, blank or invalid values use 2. A stored 1 is remapped to 2.
+			Other parseable overrides are preserved.
+		</description>
+	</globalProperty>
+	<globalProperty>
+		<property>odooconnector.pharmacy.shopId</property>
+		<defaultValue>1</defaultValue>
+		<description>
+			Odoo shop_id for pharmacy items. Canonical Pharmacy shop is 1.
+			Pharmacy posting in this module uses this mapping if/when a pharmacy sale is forwarded.
 		</description>
 	</globalProperty>
 	<globalProperty>
