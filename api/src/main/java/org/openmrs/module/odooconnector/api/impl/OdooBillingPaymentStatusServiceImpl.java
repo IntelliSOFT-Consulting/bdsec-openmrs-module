@@ -22,6 +22,7 @@ import org.openmrs.module.odooconnector.api.OdooBillingPaymentStatusService;
 import org.openmrs.module.odooconnector.api.dao.OdooBillingPaymentStatusDao;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -34,7 +35,11 @@ public class OdooBillingPaymentStatusServiceImpl
 
     private static final Log log = LogFactory.getLog(OdooBillingPaymentStatusServiceImpl.class);
 
-    private static final List<String> PAID_STATUSES = Arrays.asList("PAID", "WAIVED");
+    private static final Set<String> ALLOWED_STATUSES =
+            new HashSet<String>(Arrays.asList("PAID", "WAIVED", "CREDIT"));
+
+    /** Odoo wildcard: a record with this service type applies to every gated service. */
+    private static final String WILDCARD_SERVICE_TYPE = "ALL";
 
     private OdooBillingPaymentStatusDao dao;
 
@@ -101,17 +106,33 @@ public class OdooBillingPaymentStatusServiceImpl
                 + " visit=" + visitId
                 + " service=" + serviceType);
 
-        OdooBillingPaymentStatus record = getPaymentStatus(patientId, visitId, serviceType);
+        OdooBillingPaymentStatus record = getEffectiveGateRecord(patientId, visitId, serviceType);
 
-        boolean paid = record != null && PAID_STATUSES.contains(record.getPaymentStatus());
+        boolean paid = record != null && ALLOWED_STATUSES.contains(record.getPaymentStatus());
 
         log.info("[OdooBilling] Payment gate result — patient=" + patientId
                 + " visit=" + visitId
                 + " service=" + serviceType
                 + " paid=" + paid
-                + (record != null ? " status=" + record.getPaymentStatus() : " (no record)"));
+                + (record != null ? " status=" + record.getPaymentStatus()
+                        + " effectiveService=" + record.getServiceType() : " (no record)"));
 
         return paid;
+    }
+
+    /**
+     * Gate evaluation only: newest applicable record for the requested service type or
+     * {@code ALL}, same patient and visit. Does not change {@link #getPaymentStatus}, which
+     * remains an exact-service lookup.
+     */
+    private OdooBillingPaymentStatus getEffectiveGateRecord(String patientId, Integer visitId,
+            String serviceType) {
+        OdooBillingPaymentStatus record =
+                selectNewestApplicable(dao.getAllByVisit(visitId), patientId, serviceType);
+        if (record != null) {
+            return record;
+        }
+        return getEffectiveGateRecordFromLinkedPriorVisit(patientId, visitId, serviceType);
     }
 
     /**
@@ -128,7 +149,7 @@ public class OdooBillingPaymentStatusServiceImpl
      */
     private OdooBillingPaymentStatus getPaymentStatusFromLinkedPriorVisit(String patientId, Integer visitId,
             String serviceType) {
-        Visit visit = Context.getVisitService().getVisit(visitId);
+        Visit visit = getVisitById(visitId);
         if (visit == null || visit.getPatient() == null || visit.getStartDatetime() == null) {
             return null;
         }
@@ -162,13 +183,113 @@ public class OdooBillingPaymentStatusServiceImpl
     }
 
     /**
+     * Same linked-prior-visit walk as {@link #getPaymentStatusFromLinkedPriorVisit}, but ALL
+     * records on a prior visit are also applicable to the requested gated service.
+     */
+    private OdooBillingPaymentStatus getEffectiveGateRecordFromLinkedPriorVisit(String patientId,
+            Integer visitId, String serviceType) {
+        Visit visit = getVisitById(visitId);
+        if (visit == null || visit.getPatient() == null || visit.getStartDatetime() == null) {
+            return null;
+        }
+
+        Set<Integer> visited = new HashSet<>();
+        visited.add(visitId);
+        Patient patient = visit.getPatient();
+        Date boundary = visit.getStartDatetime();
+
+        for (int hop = 0; hop < 10; hop++) {
+            Visit priorVisit = findVisitEndingAt(patient, boundary, visited);
+            if (priorVisit == null) {
+                return null;
+            }
+            visited.add(priorVisit.getVisitId());
+
+            OdooBillingPaymentStatus record =
+                    selectNewestApplicable(dao.getAllByVisit(priorVisit.getVisitId()), patientId, serviceType);
+            if (record != null) {
+                log.info("[OdooBilling] Resolved " + serviceType + " gate record via linked prior visit="
+                        + priorVisit.getVisitId() + " (visit-type switch chain) for current visit=" + visitId
+                        + " patient=" + patientId
+                        + " effectiveService=" + record.getServiceType());
+                return record;
+            }
+            if (priorVisit.getStartDatetime() == null) {
+                return null;
+            }
+            boundary = priorVisit.getStartDatetime();
+        }
+        return null;
+    }
+
+    private OdooBillingPaymentStatus selectNewestApplicable(List<OdooBillingPaymentStatus> records,
+            String patientId, String serviceType) {
+        if (records == null || records.isEmpty() || patientId == null) {
+            return null;
+        }
+
+        OdooBillingPaymentStatus newest = null;
+        for (OdooBillingPaymentStatus record : records) {
+            if (!isApplicableGateRecord(record, patientId, serviceType)) {
+                continue;
+            }
+            if (isNewerForGate(record, newest)) {
+                newest = record;
+            }
+        }
+        return newest;
+    }
+
+    private boolean isApplicableGateRecord(OdooBillingPaymentStatus record, String patientId,
+            String serviceType) {
+        if (record == null || record.getVoided() != 0) {
+            return false;
+        }
+        if (!patientId.equals(record.getPatientId())) {
+            return false;
+        }
+        String recordServiceType = record.getServiceType();
+        return (serviceType != null && serviceType.equals(recordServiceType))
+                || WILDCARD_SERVICE_TYPE.equals(recordServiceType);
+    }
+
+    /**
+     * Newer {@code odooSyncTimestamp} wins; equal/missing timestamps fall back to higher id.
+     */
+    private boolean isNewerForGate(OdooBillingPaymentStatus candidate, OdooBillingPaymentStatus current) {
+        if (current == null) {
+            return true;
+        }
+
+        Date candidateTs = candidate.getOdooSyncTimestamp();
+        Date currentTs = current.getOdooSyncTimestamp();
+        if (candidateTs != null && currentTs != null) {
+            int compared = candidateTs.compareTo(currentTs);
+            if (compared != 0) {
+                return compared > 0;
+            }
+        } else if (candidateTs != null) {
+            return true;
+        } else if (currentTs != null) {
+            return false;
+        }
+
+        int candidateId = candidate.getId() != null ? candidate.getId() : Integer.MIN_VALUE;
+        int currentId = current.getId() != null ? current.getId() : Integer.MIN_VALUE;
+        return candidateId > currentId;
+    }
+
+    /**
      * Finds the patient's visit whose stop time is (within a small tolerance of) the given
      * boundary instant — i.e. the visit that was closed at the exact moment the next one in the
      * chain was opened. Excludes visit ids already walked, to bound the search to a strictly
      * backward-moving chain.
      */
     private Visit findVisitEndingAt(Patient patient, Date boundary, Set<Integer> exclude) {
-        List<Visit> visits = Context.getVisitService().getVisitsByPatient(patient);
+        List<Visit> visits = getVisitsByPatient(patient);
+        if (visits == null) {
+            return null;
+        }
         Visit best = null;
         long bestDiff = Long.MAX_VALUE;
         for (Visit v : visits) {
@@ -182,6 +303,21 @@ public class OdooBillingPaymentStatusServiceImpl
             }
         }
         return best;
+    }
+
+    /**
+     * Package-visible so unit tests can stub OpenMRS visit lookup without PowerMock.
+     */
+    Visit getVisitById(Integer visitId) {
+        return Context.getVisitService().getVisit(visitId);
+    }
+
+    /**
+     * Package-visible so unit tests can stub OpenMRS visit lookup without PowerMock.
+     */
+    List<Visit> getVisitsByPatient(Patient patient) {
+        List<Visit> visits = Context.getVisitService().getVisitsByPatient(patient);
+        return visits != null ? visits : Collections.<Visit>emptyList();
     }
 
     @Override

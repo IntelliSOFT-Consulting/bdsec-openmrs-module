@@ -49,9 +49,11 @@ public interface OdooBillingPaymentStatusService extends OpenmrsService {
     OdooBillingPaymentStatus getPaymentStatus(String patientId, Integer visitId, String serviceType) throws APIException;
 
     /**
-     * Returns {@code true} when the most recent record for this combination has payment_status
-     * PAID or WAIVED, {@code false} in all other cases (including when no record exists —
-     * fail-safe behaviour keeps the gate closed until Odoo confirms payment).
+     * Returns {@code true} when the newest applicable billing record for this patient/visit
+     * allows the gated service. Applicable records are the requested {@code serviceType} or
+     * {@code ALL}; allowed statuses are PAID, WAIVED, and CREDIT. Returns {@code false} when no
+     * applicable record exists (fail-safe: the gate stays closed). Linked prior visits from
+     * visit-type transitions are considered with the same ALL-aware rule.
      *
      * @param patientId Bahmni patient identifier string (e.g. "BDSEC200001")
      */
