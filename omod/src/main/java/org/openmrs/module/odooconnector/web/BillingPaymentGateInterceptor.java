@@ -15,6 +15,11 @@ import org.apache.commons.logging.LogFactory;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.odooconnector.api.OdooBillingPaymentStatusService;
+import org.openmrs.module.odooconnector.api.impl.BahmniEncounterPaymentGate;
+import org.springframework.core.Ordered;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.handler.HandlerInterceptorAdapter;
 
 import javax.servlet.http.HttpServletRequest;
@@ -40,16 +45,18 @@ import java.util.List;
  * the visit by UUID ({@code visitUuid}), those are resolved via OpenMRS Context.
  *
  * <p>A comma-separated bypass list can be maintained via the OpenMRS Global
- * Property {@code odooconnector.billing.emergencyBypassPatients} (patient UUIDs).
- * Set {@code odooconnector.billing.gatEnabled=false} to disable the gate globally
+ * Property {@code odooconnector.billing.emergencyBypassPatients} (Bahmni patient identifiers).
+ * Set {@code odooconnector.billing.gateEnabled=false} to disable the gate globally
  * (useful during initial rollout or emergencies).
  *
  * <p>Every check emits a log line prefixed with {@code [BillingGate]} for
  * easy log filtering.
  */
-public class BillingPaymentGateInterceptor extends HandlerInterceptorAdapter {
+public class BillingPaymentGateInterceptor extends HandlerInterceptorAdapter implements HandlerExceptionResolver, Ordered {
 
     private static final Log log = LogFactory.getLog(BillingPaymentGateInterceptor.class);
+
+    private static final String BAHMNI_SAVE_PATH = "/rest/v1/bahmnicore/bahmniencounter";
 
     private static final String GP_GATE_ENABLED       = "odooconnector.billing.gateEnabled";
     private static final String GP_BYPASS_PATIENTS    = "odooconnector.billing.emergencyBypassPatients";
@@ -77,6 +84,11 @@ public class BillingPaymentGateInterceptor extends HandlerInterceptorAdapter {
         }
 
         String uri = request.getRequestURI();
+        if (isBahmniSave(request)) {
+            // EMR API checks the resolved encounter inside its save transaction.
+            BahmniEncounterPaymentGate.beginRequest();
+            return true;
+        }
         String serviceType = resolveServiceType(uri);
         if (serviceType == null) {
             return true;
@@ -141,6 +153,58 @@ public class BillingPaymentGateInterceptor extends HandlerInterceptorAdapter {
                 + ",\"serviceType\":\"" + serviceType + "\"}");
         response.getWriter().flush();
         return false;
+    }
+
+    static boolean isBahmniSave(HttpServletRequest request) {
+        String method = request.getMethod();
+        if (!"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method)) {
+            return false;
+        }
+        // Use Spring's matched route so URL normalization cannot lose the payment scope.
+        Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String literal = request.getContextPath() + "/ws" + BAHMNI_SAVE_PATH;
+        String uri = request.getRequestURI();
+        return BAHMNI_SAVE_PATH.equals(route) || (BAHMNI_SAVE_PATH + "/").equals(route)
+                || (BAHMNI_SAVE_PATH + ".*").equals(route)
+                || literal.equals(uri) || (literal + "/").equals(uri);
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                Object handler, Exception failure) {
+        BahmniEncounterPaymentGate.endRequest();
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response,
+                                               Object handler) {
+        BahmniEncounterPaymentGate.endRequest();
+    }
+
+    @Override
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+    }
+
+    @Override
+    public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,
+                                         Object handler, Exception failure) {
+        if (!isBahmniSave(request)
+                || !(failure instanceof BahmniEncounterPaymentGate.Rejected) || response.isCommitted()) {
+            return null;
+        }
+        int status = ((BahmniEncounterPaymentGate.Rejected) failure).getStatus();
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        try {
+            response.getWriter().write(status == 402
+                    ? "{\"error\":\"Payment Required\",\"message\":\"Payment required for consultation\"}"
+                    : "{\"error\":\"Invalid consultation context\",\"message\":\"A valid patient and visit are required\"}");
+        }
+        catch (java.io.IOException e) {
+            log.warn("[BillingGate] Could not write encounter rejection", e);
+        }
+        return new ModelAndView();
     }
 
     // -------------------------------------------------------------------------

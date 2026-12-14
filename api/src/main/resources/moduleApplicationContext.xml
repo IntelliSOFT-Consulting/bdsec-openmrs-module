@@ -88,4 +88,6 @@
             </list>
         </property>
     </bean>
+    <bean class="org.openmrs.module.odooconnector.api.impl.BahmniEncounterPaymentGate" />
+
 </beans>

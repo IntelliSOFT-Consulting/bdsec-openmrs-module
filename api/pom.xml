@@ -11,4 +11,10 @@
 	<packaging>jar</packaging>
 	<name>Odooconnector API</name>
 	<description>API project for Odooconnector</description>
+    <dependencies>
+        <dependency>
+            <groupId>org.openmrs.module</groupId>
+            <artifactId>emrapi-api</artifactId>
+        </dependency>
+    </dependencies>
 </project>

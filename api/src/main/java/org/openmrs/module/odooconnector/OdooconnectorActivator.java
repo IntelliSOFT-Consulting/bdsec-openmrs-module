@@ -11,7 +11,9 @@ package org.openmrs.module.odooconnector;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.openmrs.api.context.Context;
 import org.openmrs.module.BaseModuleActivator;
+import org.openmrs.module.emrapi.encounter.EmrEncounterService;
 
 /**
  * This class contains the logic that is run every time this module is either started or shutdown
@@ -20,6 +22,13 @@ public class OdooconnectorActivator extends BaseModuleActivator {
 	
 	private Log log = LogFactory.getLog(this.getClass());
 	
+	@Override
+	public void contextRefreshed() {
+		super.contextRefreshed();
+		// EMR API 1.36 caches the registered transaction hooks at service startup.
+		Context.getService(EmrEncounterService.class).onStartup();
+	}
+
 	/**
 	 * @see #started()
 	 */
